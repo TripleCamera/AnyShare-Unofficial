@@ -58,10 +58,13 @@ entries = client.list_entries()
 # 更常用的做法
 entry = client.get_first_entry()
 
-# 递归浏览文件夹
+# 浏览文件夹（单页）
 contents = client.browse_folder(entry.id)
 for f in contents.files:
     print(f"{f.name} ({f.size / 1024:.1f} KB)")
+
+# 递归遍历所有文件（自动处理分页）
+all_files = client.walk_folder(entry.id)
 
 # 下载文件
 file = contents.files[0]
@@ -135,17 +138,20 @@ client.close()
 
 客户端均继承自此基类，提供 HTTP 会话管理和错误处理。
 
+> 分页说明：`browse_folder` 支持 `limit` 和 `marker` 参数，响应中的 `next_marker` 可作为下一页的 `marker`。`walk_folder` 会自动翻页。
+
 ### 2. 匿名客户端（AnonymousClient）
 
-| 方法               | 端点                                                                            | 说明                          |
-| ------------------ | ------------------------------------------------------------------------------- | ----------------------------- |
-| `list_entries`     | GET `/api/efast/v1/entry-item`                                                  | 列出分享链接中的顶层条目      |
-| `browse_folder`    | GET `/api/efast/v1/folders/{gns_path}/sub_objects`                              | 浏览指定 GNS 路径的文件夹内容 |
-| `get_download_url` | POST `/api/efast/v1/file/osdownload`                                            | 获取文件预签名下载 URL        |
-| `download_file`    | (组合)                                                                          | 获取下载 URL 后流式下载到本地 |
-| `upload_file`      | POST `/api/efast/v1/file/osbeginupload` → S3 → `/api/efast/v1/file/osendupload` | 三步上传                      |
-| `set_cookie`       | —                                                                               | 设置 Cookie 并更新认证头      |
-| `refresh_token`    | GET `/anyshare/oauth2/login/refreshToken`                                       | 刷新 OAuth2 令牌              |
+| 方法               | 端点                                                                            | 说明                                                           |
+| ------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `list_entries`     | GET `/api/efast/v1/entry-item`                                                  | 列出分享链接中的顶层条目                                       |
+| `browse_folder`    | GET `/api/efast/v1/folders/{gns_path}/sub_objects`                              | 浏览指定 GNS 路径的文件夹内容（支持 `limit` 和 `marker` 分页） |
+| `walk_folder`      | (组合 browse_folder 递归)                                                       | 递归遍历文件夹，收集所有文件（自动翻页）                       |
+| `get_download_url` | POST `/api/efast/v1/file/osdownload`                                            | 获取文件预签名下载 URL                                         |
+| `download_file`    | (组合)                                                                          | 获取下载 URL 后流式下载到本地                                  |
+| `upload_file`      | POST `/api/efast/v1/file/osbeginupload` → S3 → `/api/efast/v1/file/osendupload` | 三步上传                                                       |
+| `set_cookie`       | —                                                                               | 设置 Cookie 并更新认证头                                       |
+| `refresh_token`    | GET `/anyshare/oauth2/login/refreshToken`                                       | 刷新 OAuth2 令牌                                               |
 
 ### 3. 认证客户端（AuthenticatedClient）
 
@@ -170,11 +176,11 @@ client.close()
 
 #### 文件浏览
 
-| 方法                | 端点                                               | 说明                                       |
-| ------------------- | -------------------------------------------------- | ------------------------------------------ |
-| `browse_folder`     | GET `/api/efast/v1/folders/{gns_path}/sub_objects` | 浏览文件夹内容（支持排序、分页、模式过滤） |
-| `get_file_metadata` | POST `/api/efast/v1/file/metadata`                 | 获取文件元数据                             |
-| `get_item_detail`   | GET `/api/efast/v2/items/{object_id}/all`          | 获取条目详细信息（含路径、权限）           |
+| 方法                | 端点                                               | 说明                                                        |
+| ------------------- | -------------------------------------------------- | ----------------------------------------------------------- |
+| `browse_folder`     | GET `/api/efast/v1/folders/{gns_path}/sub_objects` | 浏览文件夹内容（支持排序、`limit`/`marker` 分页、模式过滤） |
+| `get_file_metadata` | POST `/api/efast/v1/file/metadata`                 | 获取文件元数据                                              |
+| `get_item_detail`   | GET `/api/efast/v2/items/{object_id}/all`          | 获取条目详细信息（含路径、权限）                            |
 
 #### 文件操作
 
@@ -230,10 +236,10 @@ client.close()
 
 #### 其他
 
-| 方法                | 端点                                | 说明                         |
-| ------------------- | ----------------------------------- | ---------------------------- |
-| `get_notifications` | GET `/api/message/v1/notifications` | 获取系统通知                 |
-| `walk_folder`       | (组合 browse_folder 递归)           | 递归遍历文件夹，收集所有文件 |
+| 方法                | 端点                                | 说明                                     |
+| ------------------- | ----------------------------------- | ---------------------------------------- |
+| `get_notifications` | GET `/api/message/v1/notifications` | 获取系统通知                             |
+| `walk_folder`       | (组合 browse_folder 递归)           | 递归遍历文件夹，收集所有文件（自动翻页） |
 
 ### 5. 枚举类型
 
