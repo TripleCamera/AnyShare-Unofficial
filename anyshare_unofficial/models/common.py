@@ -15,7 +15,7 @@ class UserIdentity(BaseModel):
 
     id: str
     name: str
-    type: Literal["user", "anonymous", "department"]
+    type: str = ""
 
 
 class DocLibBrief(BaseModel):
