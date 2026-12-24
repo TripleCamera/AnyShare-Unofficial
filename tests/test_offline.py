@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 # ---------------------------------------------------------------------------
 # Package-level imports
@@ -191,6 +191,27 @@ class TestObjectItemModels(unittest.TestCase):
 
         self.assertFalse(file_item.is_dir)
         self.assertTrue(folder_item.is_dir)
+
+    def test_file_item_accepts_empty_creator_type(self) -> None:
+        from anyshare_unofficial import FileItem
+
+        file_item = FileItem.model_validate(
+            {
+                "id": "gns://DOCLIB/FOLDER/file.webp",
+                "name": "file.webp",
+                "size": 123,
+                "rev": "a1b2c3d4e5f6789012345678abcdef01",
+                "created_at": "2025-06-01T12:00:00Z",
+                "modified_at": "2025-06-05T08:30:00Z",
+                "created_by": {"id": "user1", "name": "Alice", "type": ""},
+                "modified_by": {"id": "user1", "name": "Alice", "type": ""},
+            }
+        )
+
+        self.assertIsNotNone(file_item.created_by)
+        self.assertEqual(file_item.created_by.type, "")
+        self.assertIsNotNone(file_item.modified_by)
+        self.assertEqual(file_item.modified_by.type, "")
 
 
 class TestAuthModels(unittest.TestCase):
@@ -741,6 +762,111 @@ class TestBaseClientUploadHelpers(unittest.TestCase):
             local_file.close()
             client.close()
             os.unlink(temp_path)
+
+
+class TestFolderPagination(unittest.TestCase):
+
+    @staticmethod
+    def _file(name: str):
+        from anyshare_unofficial import FileItem
+
+        return FileItem.model_validate(
+            {
+                "id": f"gns://DOCLIB/FOLDER/{name}",
+                "name": name,
+                "size": 1,
+                "rev": "a1b2c3d4e5f6789012345678abcdef01",
+                "created_at": "2025-06-01T12:00:00Z",
+                "modified_at": "2025-06-05T08:30:00Z",
+            }
+        )
+
+    @staticmethod
+    def _folder(name: str):
+        from anyshare_unofficial import FolderItem
+
+        return FolderItem.model_validate(
+            {
+                "id": f"gns://DOCLIB/FOLDER/{name}",
+                "name": name,
+                "size": -1,
+                "rev": "deadbeefcafebabedeadbeefcafebabe",
+                "created_at": "2025-06-01T12:00:00Z",
+                "modified_at": "2025-06-05T08:30:00Z",
+            }
+        )
+
+    def test_browse_folder_passes_marker(self) -> None:
+        from anyshare_unofficial import AnonymousClient, AuthenticatedClient
+
+        for cls in (AnonymousClient, AuthenticatedClient):
+            with self.subTest(client=cls.__name__):
+                response = Mock()
+                response.json.return_value = {"files": [], "dirs": [], "next_marker": "next-token"}
+                client = object.__new__(cls)
+                client._get = Mock(return_value=response)  # type: ignore[method-assign]
+
+                content = client.browse_folder("gns://DOCLIB/FOLDER", limit=50, marker="page-token")
+
+                client._get.assert_called_once_with(
+                    "/api/efast/v1/folders/gns%3A%2F%2FDOCLIB%2FFOLDER/sub_objects",
+                    params={
+                        "limit": 50,
+                        "sort": "name",
+                        "direction": "asc",
+                        "permission_attributes_required": "false",
+                        "marker": "page-token",
+                    },
+                )
+                self.assertEqual(content.next_marker, "next-token")
+
+    def test_browse_folder_omits_empty_marker(self) -> None:
+        from anyshare_unofficial import AnonymousClient, AuthenticatedClient
+
+        for cls in (AnonymousClient, AuthenticatedClient):
+            with self.subTest(client=cls.__name__):
+                response = Mock()
+                response.json.return_value = {"files": [], "dirs": [], "next_marker": ""}
+                client = object.__new__(cls)
+                client._get = Mock(return_value=response)  # type: ignore[method-assign]
+
+                client.browse_folder("gns://DOCLIB/FOLDER")
+
+                params = client._get.call_args.kwargs["params"]
+                self.assertNotIn("marker", params)
+
+    def test_walk_folder_follows_markers_and_recurses(self) -> None:
+        from anyshare_unofficial import AnonymousClient, AuthenticatedClient, FolderContent, SortDirection, SortField
+
+        for cls in (AnonymousClient, AuthenticatedClient):
+            with self.subTest(client=cls.__name__):
+                client = object.__new__(cls)
+                client._logger = Mock()
+                root = "gns://DOCLIB/FOLDER"
+                sub = "gns://DOCLIB/FOLDER/sub"
+                pages = [
+                    FolderContent(
+                        files=[self._file("a.webp")],
+                        dirs=[self._folder("sub")],
+                        next_marker="page-2",
+                    ),
+                    FolderContent(files=[self._file("c.webp")], dirs=[], next_marker=""),
+                    FolderContent(files=[self._file("b.webp")], dirs=[], next_marker=""),
+                ]
+                client.browse_folder = Mock(side_effect=pages)  # type: ignore[method-assign]
+
+                files = client.walk_folder(root)
+
+                self.assertEqual(len(files), 3)
+                self.assertEqual({f.name for f in files}, {"a.webp", "b.webp", "c.webp"})
+                self.assertEqual(
+                    client.browse_folder.call_args_list,
+                    [
+                        call(root, sort=SortField.NAME, direction=SortDirection.ASC, marker=None),
+                        call(sub, sort=SortField.NAME, direction=SortDirection.ASC, marker=None),
+                        call(root, sort=SortField.NAME, direction=SortDirection.ASC, marker="page-2"),
+                    ],
+                )
 
 
 # ---------------------------------------------------------------------------

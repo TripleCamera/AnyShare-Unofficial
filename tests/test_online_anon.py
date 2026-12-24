@@ -162,6 +162,20 @@ class TestAnonymousBrowseFolder(unittest.TestCase):
         with self.assertRaises(AnyShareInputError):
             self.client.browse_folder("not-a-gns-path")
 
+    @_skip_no_link
+    def test_browse_with_marker(self) -> None:
+        from anyshare_unofficial import FolderContent
+
+        if not self._first_entry.is_dir:
+            self.skipTest("First entry is not a folder")
+
+        first = self.client.browse_folder(self._first_entry.id, limit=1)
+        if not first.next_marker:
+            self.skipTest("Folder fits in a single page")
+
+        second = self.client.browse_folder(self._first_entry.id, limit=1, marker=first.next_marker)
+        self.assertIsInstance(second, FolderContent)
+
 
 class TestAnonymousDownload(unittest.TestCase):
 
