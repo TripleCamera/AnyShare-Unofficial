@@ -111,6 +111,7 @@ class AnonymousClient(BaseClient):
         gns_path: str,
         *,
         limit: int = 100,
+        marker: str | None = None,
         sort: SortField = SortField.NAME,
         direction: SortDirection = SortDirection.ASC,
         mode: ObjectMode = ObjectMode.ALL,
@@ -120,6 +121,7 @@ class AnonymousClient(BaseClient):
         Parameters:
             gns_path: The GNS path of the folder (e.g. "gns://A/B/C").
             limit: Maximum number of items to return.
+            marker: Pagination marker from a previous response's ``next_marker``.
             sort: Field to sort by.
             direction: Sort direction.
             mode: Filter to files, dirs, or all.
@@ -130,17 +132,60 @@ class AnonymousClient(BaseClient):
         if not is_gns_path(gns_path):
             raise AnyShareInputError(f"Not a valid GNS path: {gns_path}")
 
+        params = {
+            "limit": limit,
+            "sort": sort.value,
+            "direction": direction.value,
+            "permission_attributes_required": "false",
+        }
+        if marker:
+            params["marker"] = marker
+
         r = self._get(
             f"/api/efast/v1/folders/{quote_plus(gns_path)}/sub_objects",
-            params={
-                "limit": limit,
-                "sort": sort.value,
-                "direction": direction.value,
-                "permission_attributes_required": "false",
-            },
+            params=params,
         )
         data: dict = r.json()
         return self._build_folder_content(data, mode=mode)
+
+    def walk_folder(
+        self,
+        gns_path: str,
+        *,
+        sort: SortField = SortField.NAME,
+        direction: SortDirection = SortDirection.ASC,
+    ) -> list[FileItem]:
+        """Recursively walk a folder tree and collect all files.
+
+        Returns a flat list of all FileItem objects found under the given path.
+        Directories are traversed recursively; files are collected. Pagination
+        markers are followed until the folder is exhausted.
+        """
+        all_files: list[FileItem] = []
+        marker: str | None = None
+
+        while True:
+            content = self.browse_folder(
+                gns_path,
+                sort=sort,
+                direction=direction,
+                marker=marker,
+            )
+
+            for folder in content.dirs:
+                try:
+                    all_files.extend(self.walk_folder(folder.id, sort=sort, direction=direction))
+                except Exception as exc:
+                    self._logger.warning("Failed to walk folder %s: %s", folder.id, exc)
+
+            all_files.extend(content.files)
+
+            next_marker = content.next_marker
+            if not next_marker or next_marker == marker:
+                break
+            marker = next_marker
+
+        return all_files
 
     # ------------------------------------------------------------------
     # Download
