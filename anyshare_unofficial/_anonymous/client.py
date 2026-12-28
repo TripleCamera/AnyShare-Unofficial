@@ -12,7 +12,7 @@ from urllib.parse import quote_plus
 
 from anyshare_unofficial._base.client import BaseClient
 from anyshare_unofficial.exceptions import AnyShareAuthError, AnyShareInputError
-from anyshare_unofficial.models.fileobj import FileItem, FolderContent, FolderItem
+from anyshare_unofficial.models.fileobj import FileItem, FileMetadata, FolderContent, FolderItem, ItemDetail
 from anyshare_unofficial.models.operations import DownloadAuth, OsDownloadResult, OsEndUploadResult
 from anyshare_unofficial.types.enums import ObjectMode, OnDup, SortDirection, SortField
 from anyshare_unofficial.utils.file import LocalFile
@@ -186,6 +186,24 @@ class AnonymousClient(BaseClient):
             marker = next_marker
 
         return all_files
+
+    # ------------------------------------------------------------------
+    # File Metadata
+    # ------------------------------------------------------------------
+
+    def get_file_metadata(self, docid: str) -> FileMetadata:
+        """Get detailed metadata for a file."""
+        r = self._post("/api/efast/v1/file/metadata", json={"docid": docid})
+        return FileMetadata.model_validate(r.json())
+
+    def _get_item_detail(self, object_id: str) -> dict:
+        r = self._get(f"/api/efast/v2/items/{quote_plus(object_id)}/all")
+        return r.json()
+
+    def get_item_detail(self, object_id: str) -> ItemDetail:
+        """Get extended item detail by object ID."""
+        return ItemDetail.model_validate(self._get_item_detail(object_id))
+
 
     # ------------------------------------------------------------------
     # Download

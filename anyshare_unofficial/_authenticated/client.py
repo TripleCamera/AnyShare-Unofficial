@@ -181,10 +181,13 @@ class AuthenticatedClient(BaseClient):
         r = self._post("/api/efast/v1/file/metadata", json={"docid": docid})
         return FileMetadata.model_validate(r.json())
 
+    def _get_item_detail(self, object_id: str) -> dict:
+        r = self._get(f"/api/efast/v2/items/{quote_plus(object_id)}/all")
+        return r.json()
+
     def get_item_detail(self, object_id: str) -> ItemDetail:
         """Get extended item detail by object ID."""
-        r = self._get(f"/api/efast/v2/items/{quote_plus(object_id)}/all")
-        return ItemDetail.model_validate(r.json())
+        return ItemDetail.model_validate(self._get_item_detail(object_id))
 
     # ------------------------------------------------------------------
     # Download
